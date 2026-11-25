@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1600" role="img" aria-labelledby="title description">
+  <title id="title">Paysage de démonstration SAFARI MAX</title>
+  <desc id="description">Illustration abstraite de montagnes au coucher du soleil.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#172b4c"/>
+      <stop offset="0.58" stop-color="#c57d55"/>
+      <stop offset="1" stop-color="#f0bd73"/>
+    </linearGradient>
+    <linearGradient id="ridge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a6576"/>
+      <stop offset="1" stop-color="#1b2b3c"/>
+    </linearGradient>
+  </defs>
+  <rect width="900" height="1600" fill="url(#sky)"/>
+  <circle cx="640" cy="500" r="118" fill="#ffe2a2" opacity=".92"/>
+  <path d="M0 940 210 670l155 180 190-310 345 400v660H0Z" fill="#765968" opacity=".8"/>
+  <path d="m0 1100 245-280 210 255 170-205 275 290v440H0Z" fill="url(#ridge)"/>
+  <path d="m0 1260 235-145 190 120 230-210 245 165v410H0Z" fill="#142436"/>
+  <path d="M0 1430q210-95 450 0t450 0v170H0Z" fill="#101c29"/>
+</svg>
