@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Mic, Send, UserPlus, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { supabase } from '../lib/supabase'
+import { getUserFacingError } from '../lib/userFacingError'
 
 type UserSummary = {
   id: string
@@ -81,7 +82,8 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
     ])
     const failure = followsResult.error ?? conversationsResult.error
     if (failure) {
-      setErrorMessage(`Chargement de la messagerie impossible : ${failure.message}`)
+      console.error('[SAFARI MAX] Impossible de charger la messagerie.', failure)
+      setErrorMessage(`Chargement de la messagerie impossible : ${getUserFacingError(failure)}`)
       setLoading(false)
       return
     }
@@ -101,7 +103,8 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       .limit(200)
       .returns<MessageRow[]>()
     if (error) {
-      setErrorMessage(`Chargement des messages impossible : ${error.message}`)
+      console.error('[SAFARI MAX] Impossible de charger les messages.', error)
+      setErrorMessage(`Chargement des messages impossible : ${getUserFacingError(error)}`)
       setLoadingMessages(false)
       return
     }
@@ -117,7 +120,8 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       }))
       setMessages(withVoiceUrls)
     } catch (error) {
-      setErrorMessage(`Lecture d’un message vocal impossible : ${error instanceof Error ? error.message : 'erreur inconnue'}`)
+      console.error('[SAFARI MAX] Impossible de lire un message vocal.', error)
+      setErrorMessage(`Lecture d’un message vocal impossible : ${getUserFacingError(error)}`)
     }
     setLoadingMessages(false)
     const { error: readError } = await supabase.from('conversation_messages')
@@ -125,7 +129,10 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       .eq('conversation_id', conversationId)
       .neq('sender_id', activeUserId)
       .is('read_at', null)
-    if (readError) setErrorMessage(`Mise à jour des accusés de lecture impossible : ${readError.message}`)
+    if (readError) {
+      console.error('[SAFARI MAX] Impossible de mettre à jour les accusés de lecture.', readError)
+      setErrorMessage(`Mise à jour des accusés de lecture impossible : ${getUserFacingError(readError)}`)
+    }
     messageList.current?.scrollTo({ top: messageList.current.scrollHeight, behavior: 'smooth' })
   }, [activeUserId])
 
@@ -175,7 +182,8 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       participant_two: friendId,
     }).select('id').single()
     if (error) {
-      setErrorMessage(`Création de la conversation impossible : ${error.message}`)
+      console.error('[SAFARI MAX] Impossible de créer une conversation.', error)
+      setErrorMessage(`Création de la conversation impossible : ${getUserFacingError(error)}`)
       return
     }
     await loadInbox()
@@ -192,7 +200,10 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       sender_id: activeUserId,
       body: draft.trim(),
     })
-    if (error) setErrorMessage(`Envoi du message impossible : ${error.message}`)
+    if (error) {
+      console.error('[SAFARI MAX] Impossible d’envoyer le message.', error)
+      setErrorMessage(`Envoi du message impossible : ${getUserFacingError(error)}`)
+    }
     else {
       setDraft('')
       await loadMessages(activeConversationId)
@@ -210,7 +221,8 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       upsert: false,
     })
     if (uploadError) {
-      setErrorMessage(`Envoi du vocal impossible : ${uploadError.message}`)
+      console.error('[SAFARI MAX] Impossible d’envoyer le vocal.', uploadError)
+      setErrorMessage(`Envoi du vocal impossible : ${getUserFacingError(uploadError)}`)
       return
     }
     const { error } = await supabase.from('conversation_messages').insert({
@@ -221,7 +233,9 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
     })
     if (error) {
       const { error: cleanupError } = await supabase.storage.from('voice-messages').remove([path])
-      setErrorMessage(`Enregistrement du vocal impossible : ${error.message}${cleanupError ? ` Nettoyage impossible : ${cleanupError.message}` : ''}`)
+      console.error('[SAFARI MAX] Impossible d’enregistrer le vocal.', error)
+      if (cleanupError) console.error('[SAFARI MAX] Impossible de nettoyer le vocal.', cleanupError)
+      setErrorMessage(`Enregistrement du vocal impossible : ${getUserFacingError(error)}${cleanupError ? ` Nettoyage impossible : ${getUserFacingError(cleanupError)}` : ''}`)
       return
     }
     await loadMessages(activeConversationId)
@@ -261,7 +275,7 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       activeRecorder.start()
       setRecordingVoice(true)
     } catch (error) {
-      setErrorMessage(`Accès au microphone refusé ou impossible : ${error instanceof Error ? error.message : 'permission nécessaire'}`)
+      setErrorMessage(`Accès au microphone impossible : ${getUserFacingError(error)}`)
     }
   }
 

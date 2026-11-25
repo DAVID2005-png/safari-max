@@ -14,6 +14,7 @@ import { ProfileExperience } from './components/ProfileExperience'
 import { SocialExperience } from './components/SocialExperience'
 import { SubscriptionExperience } from './components/SubscriptionExperience'
 import { supabase } from './lib/supabase'
+import { getUserFacingError } from './lib/userFacingError'
 
 type Page = 'Accueil' | 'Films' | 'Séries' | 'Social' | 'Live' | 'Messages' | 'Favoris' | 'Téléchargements' | 'Historique' | 'Abonnements' | 'Profil' | 'Administration' | 'Notifications'
 type Movie = { title: string; genre: string; year: string; image: string; rating: string; description: string; type?: string }
@@ -99,7 +100,8 @@ function App() {
       if (!active) return
       const error = usernameResult.error ?? nameResult.error ?? postResult.error
       if (error) {
-        setSearchError(`Recherche impossible : ${error.message}`)
+        console.error('[SAFARI MAX] Impossible d’effectuer la recherche.', error)
+        setSearchError(`Recherche impossible : ${getUserFacingError(error)}`)
       } else {
         const users = new Map<string, SearchProfile>()
         for (const profile of [...(usernameResult.data ?? []), ...(nameResult.data ?? [])]) users.set(profile.id, profile)
@@ -170,7 +172,8 @@ function App() {
       go('Social')
       toast('Déconnexion réussie. Vous pouvez choisir un autre compte.')
     } catch (error) {
-      setAccountError(error instanceof Error ? error.message : 'La déconnexion a échoué.')
+      console.error('[SAFARI MAX] Impossible de fermer la session.', error)
+      setAccountError(getUserFacingError(error, 'La déconnexion SAFARI MAX a échoué. Réessayez.'))
     }
   }
 

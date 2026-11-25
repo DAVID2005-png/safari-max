@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Check, Eye, ShieldAlert, Users, Video, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { supabase } from '../lib/supabase'
+import { getUserFacingError } from '../lib/userFacingError'
 
 type AdminProfile = {
   id: string
@@ -70,7 +71,8 @@ export function AdminCenter() {
     ])
     const firstError = profileResult.error ?? onlineResult.error ?? postResult.error ?? reportResult.error ?? userCountResult.error ?? postCountResult.error ?? reportCountResult.error
     if (firstError) {
-      setErrorMessage(`Chargement de l’administration impossible : ${firstError.message}`)
+      console.error('[SAFARI MAX] Impossible de charger le centre de modération.', firstError)
+      setErrorMessage(`Chargement de l’administration impossible : ${getUserFacingError(firstError)}`)
       setLoading(false)
       return
     }
@@ -85,7 +87,8 @@ export function AdminCenter() {
         .in('user_id', profileIds)
         .returns<AdminActivity[]>()
       if (activityResult.error) {
-        setErrorMessage(`Chargement de la présence impossible : ${activityResult.error.message}`)
+        console.error('[SAFARI MAX] Impossible de charger la présence des comptes.', activityResult.error)
+        setErrorMessage(`Chargement de la présence impossible : ${getUserFacingError(activityResult.error)}`)
         setLoading(false)
         return
       }
@@ -134,7 +137,10 @@ export function AdminCenter() {
       next_status: nextStatus,
       action_reason: reason.trim(),
     })
-    if (error) setErrorMessage(`Action sur le compte impossible : ${error.message}`)
+    if (error) {
+      console.error('[SAFARI MAX] Impossible de modifier le statut du compte.', error)
+      setErrorMessage(`Action sur le compte impossible : ${getUserFacingError(error)}`)
+    }
     else await loadData()
     setBusyId('')
   }
@@ -149,11 +155,17 @@ export function AdminCenter() {
       next_status: nextStatus,
       action_reason: reason.trim(),
     })
-    if (error) setErrorMessage(`Modération impossible : ${error.message}`)
+    if (error) {
+      console.error('[SAFARI MAX] Impossible de modérer la publication.', error)
+      setErrorMessage(`Modération impossible : ${getUserFacingError(error)}`)
+    }
     else {
       if (nextStatus === 'removed') {
         const { error: storageError } = await supabase.storage.from('social-media').remove([post.media_path])
-        if (storageError) setErrorMessage(`Publication retirée du fil, mais suppression du média impossible : ${storageError.message}`)
+        if (storageError) {
+          console.error('[SAFARI MAX] Impossible de supprimer le média modéré.', storageError)
+          setErrorMessage(`Publication retirée du fil, mais suppression du média impossible : ${getUserFacingError(storageError)}`)
+        }
       }
       await loadData()
     }
@@ -168,7 +180,10 @@ export function AdminCenter() {
       .from('moderation_reports')
       .update({ status, resolution, resolved_at: new Date().toISOString() })
       .eq('id', report.id)
-    if (error) setErrorMessage(`Mise à jour du signalement impossible : ${error.message}`)
+    if (error) {
+      console.error('[SAFARI MAX] Impossible de mettre à jour le signalement.', error)
+      setErrorMessage(`Mise à jour du signalement impossible : ${getUserFacingError(error)}`)
+    }
     else await loadData()
     setBusyId('')
   }

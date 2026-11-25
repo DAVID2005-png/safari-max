@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { getUserFacingError } from '../lib/userFacingError'
 
 type AuthDialogProps = {
   open: boolean
@@ -28,15 +29,20 @@ export function AuthDialog({ open, onClose }: AuthDialogProps) {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: window.location.origin },
+        options: {
+          redirectTo: window.location.origin,
+          queryParams: { prompt: 'select_account' },
+        },
       })
       if (error) throw error
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Erreur inconnue.'
       setErrorMessage(
         /unsupported provider|provider.*not enabled/i.test(message)
-          ? 'Google n’est pas encore activé dans Supabase. Configurez le fournisseur Google puis réessayez.'
-          : `Connexion Google impossible : ${message}`,
+          ? 'La connexion Google SAFARI MAX n’est pas encore disponible. Réessayez plus tard.'
+          : /redirect.*(not allowed|allowlist|url)|uri.*redirect/i.test(message)
+            ? 'La connexion Google n’a pas abouti. L’adresse de SAFARI MAX doit être autorisée pour le site hébergé.'
+            : getUserFacingError(error, 'La connexion Google SAFARI MAX a échoué. Vérifiez votre connexion puis réessayez.'),
       )
     } finally {
       setBusy(false)
@@ -58,7 +64,7 @@ export function AuthDialog({ open, onClose }: AuthDialogProps) {
         })
         if (error) throw error
         if (!data.session) {
-          setSuccessMessage('Compte créé. Confirmez votre adresse depuis le courriel reçu avant de vous connecter.')
+          setSuccessMessage('Compte créé. Pour vous connecter sans confirmer l’adresse e-mail, le propriétaire doit désactiver la confirmation des adresses dans les paramètres de SAFARI MAX.')
           return
         }
       } else {
@@ -70,8 +76,8 @@ export function AuthDialog({ open, onClose }: AuthDialogProps) {
       const message = error instanceof Error ? error.message : 'Authentification impossible.'
       setErrorMessage(
         mode === 'sign-in' && /invalid login credentials/i.test(message)
-          ? 'Adresse ou mot de passe incorrect. Si ce compte utilise Google, choisissez « Continuer avec Google ». Pour le compte admin, vérifiez dans Supabase Auth que l’utilisateur existe, que son adresse est confirmée et que son mot de passe est défini.'
-          : message,
+          ? 'Adresse ou mot de passe incorrect. Si ce compte utilise Google, choisissez « Continuer avec Google ».'
+          : getUserFacingError(error, 'Impossible de créer ou ouvrir votre compte SAFARI MAX. Réessayez dans quelques instants.'),
       )
     } finally {
       setBusy(false)
@@ -93,7 +99,7 @@ export function AuthDialog({ open, onClose }: AuthDialogProps) {
       if (error) throw error
       setSuccessMessage('Si cette adresse est enregistrée, un lien de réinitialisation va être envoyé.')
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Envoi du lien impossible.')
+      setErrorMessage(getUserFacingError(error, 'Impossible d’envoyer le lien pour le moment. Réessayez plus tard.'))
     } finally {
       setBusy(false)
     }

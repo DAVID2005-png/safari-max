@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { supabase } from '../lib/supabase'
+import { getUserFacingError, isExpiredSessionError, isInvalidRefreshTokenError } from '../lib/userFacingError'
 import { getSocialOfflinePostIds, loadSocialOfflinePosts, offlineProxyUrl, removeSocialOfflinePost, saveSocialPostOfflineFromBlob } from '../lib/socialOffline'
 import { MediaViewer } from './MediaViewer'
 
@@ -88,13 +89,9 @@ const effectStyles: Record<string, CSSProperties['filter']> = {
 
 const filterOptions = ['', ...Object.keys(effectStyles)]
 
-function isExpiredSessionError(error: unknown) {
-  const message = error instanceof Error
-    ? error.message
-    : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
-      ? error.message
-      : ''
-  return /\bexp\b.*claim timestamp check failed|jwt expired|token is expired/i.test(message)
+async function clearInvalidLocalSession() {
+  const { error } = await supabase.auth.signOut({ scope: 'local' })
+  if (error) console.error('[SAFARI MAX] Impossible de nettoyer la session locale.', error)
 }
 
 async function retryWithFreshSession(userId: string, operation: () => Promise<{ error: { message: string } | null }>) {
@@ -103,14 +100,18 @@ async function retryWithFreshSession(userId: string, operation: () => Promise<{ 
   if (!isExpiredSessionError(initialResult.error)) throw initialResult.error
 
   const { data, error } = await supabase.auth.refreshSession()
-  if (error) throw new Error(`Impossible de renouveler la session SAFARI MAX : ${error.message}`)
-  if (!data.session) throw new Error('La session a expiré. Reconnectez-vous, puis réessayez.')
+  if (error && isInvalidRefreshTokenError(error)) {
+    await clearInvalidLocalSession()
+    throw new Error('Votre session SAFARI MAX a expiré. Reconnectez-vous pour continuer.')
+  }
+  if (error) throw new Error(getUserFacingError(error, 'Impossible de renouveler votre session SAFARI MAX. Reconnectez-vous.'))
+  if (!data.session) throw new Error('Votre session SAFARI MAX a expiré. Reconnectez-vous pour continuer.')
   if (data.session.user.id !== userId) throw new Error('Le compte actif a changé. Reconnectez-vous avec le compte qui publie.')
 
   const retryResult = await operation()
   if (!retryResult.error) return
   if (isExpiredSessionError(retryResult.error)) {
-    throw new Error(`${retryResult.error.message} La session reste invalide après actualisation ; reconnectez-vous et réessayez.`)
+    throw new Error('Votre session SAFARI MAX est toujours invalide. Reconnectez-vous puis réessayez.')
   }
   throw retryResult.error
 }
@@ -118,28 +119,40 @@ async function retryWithFreshSession(userId: string, operation: () => Promise<{ 
 async function retryQueryWithFreshSession<T extends { error: { message: string } | null }>(
   userId: string | null,
   operation: () => PromiseLike<T>,
+  retryWithoutSession = true,
 ) {
   const initialResult = await operation()
   if (!initialResult.error || !isExpiredSessionError(initialResult.error)) return initialResult
 
   const { data, error } = await supabase.auth.refreshSession()
-  if (error) throw new Error(`Impossible de renouveler la session SAFARI MAX : ${error.message}`)
-  if (!data.session) throw new Error('La session a expiré. Reconnectez-vous, puis réessayez.')
+  if (error && isInvalidRefreshTokenError(error)) {
+    await clearInvalidLocalSession()
+    if (!retryWithoutSession) {
+      throw new Error('Votre session SAFARI MAX a expiré. Reconnectez-vous pour continuer.')
+    }
+    return await operation()
+  }
+  if (error) throw new Error(getUserFacingError(error, 'Impossible de renouveler votre session SAFARI MAX. Reconnectez-vous.'))
+  if (!data.session) {
+    await clearInvalidLocalSession()
+    if (!retryWithoutSession) {
+      throw new Error('Votre session SAFARI MAX a expiré. Reconnectez-vous pour continuer.')
+    }
+    return await operation()
+  }
   if (userId && data.session.user.id !== userId) {
     throw new Error('Le compte actif a changé. Reconnectez-vous, puis réessayez.')
   }
 
   const retryResult = await operation()
   if (retryResult.error && isExpiredSessionError(retryResult.error)) {
-    throw new Error(`${retryResult.error.message} La session reste invalide après actualisation ; reconnectez-vous et réessayez.`)
+    throw new Error('Votre session SAFARI MAX est toujours invalide. Reconnectez-vous puis réessayez.')
   }
   return retryResult
 }
 
 function getErrorMessage(error: unknown) {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') return error.message
-  return 'Une erreur inconnue est survenue.'
+  return getUserFacingError(error, 'Une panne SAFARI MAX empêche cette action. Réessayez dans quelques instants.')
 }
 
 function downloadMedia(url: string, onProgress: (percent: number | null) => void) {
@@ -237,33 +250,33 @@ function FeedMedia({
     }
   }, [muted, onView, post.id, post.media_kind, post.media_path])
 
-  return post.media_kind === 'video' ? (
-    <div className="social-media-frame" ref={frameRef}>
-      <video
-        ref={videoRef}
-        src={source}
-        playsInline
-        loop
-        muted={muted}
-        preload="metadata"
-        style={{ filter }}
-        aria-label={`Vidéo de ${post.profile?.display_name ?? 'un membre'}`}
-      />
-      {playBlocked && <button className="media-play-prompt" onClick={() => {
-        const video = videoRef.current
-        if (video) void video.play().then(() => setPlayBlocked(false)).catch(() => setPlayBlocked(true))
-      }}>Lire la vidéo</button>}
-      <button className="media-sound-toggle" aria-label={muted ? 'Activer le son' : 'Couper le son'} onClick={onToggleMuted}>
-        {muted ? <VolumeX size={19}/> : <Volume2 size={19}/>}
-      </button>
-      <button className="media-expand-button" onClick={onOpenViewer} aria-label="Agrandir la vidéo"><Maximize2 size={18}/></button>
-      {soundSource && <audio className="post-sound-player" src={soundSource} controls preload="none" aria-label={`Écouter ${post.sound_title ?? 'le son associé'}`}/>}
-    </div>
-  ) : (
-    <div className="social-media-frame" ref={frameRef}>
-      <img className="social-image" src={source} alt={post.caption || 'Publication'} loading="lazy" style={{ filter }}/>
-      <button className="media-expand-button" onClick={onOpenViewer} aria-label="Agrandir la photo"><Maximize2 size={18}/></button>
-      {soundSource && <audio className="post-sound-player" src={soundSource} controls preload="none" aria-label={`Écouter ${post.sound_title ?? 'le son associé'}`}/>}
+  return (
+    <div className="social-media-shell">
+      <div className="social-media-frame" ref={frameRef}>
+        {post.media_kind === 'video' ? <>
+          <video
+            ref={videoRef}
+            src={source}
+            playsInline
+            loop
+            muted={muted}
+            preload="metadata"
+            style={{ filter }}
+            aria-label={`Vidéo de ${post.profile?.display_name ?? 'un membre'}`}
+          />
+          {playBlocked && <button className="media-play-prompt" onClick={() => {
+            const video = videoRef.current
+            if (video) void video.play().then(() => setPlayBlocked(false)).catch(() => setPlayBlocked(true))
+          }}>Lire la vidéo</button>}
+        </> : <img className="social-image" src={source} alt={post.caption || 'Publication'} loading="lazy" style={{ filter }}/>}
+        {soundSource && <audio className="post-sound-player" src={soundSource} controls preload="none" aria-label={`Écouter ${post.sound_title ?? 'le son associé'}`}/>}
+      </div>
+      <div className="media-utility-controls" aria-label="Commandes du média">
+        {post.media_kind === 'video' && <button className="media-sound-toggle" aria-label={muted ? 'Activer le son' : 'Couper le son'} onClick={onToggleMuted}>
+          {muted ? <VolumeX size={16}/> : <Volume2 size={16}/>}
+        </button>}
+        <button className="media-expand-button" onClick={onOpenViewer} aria-label={`Agrandir ${post.media_kind === 'video' ? 'la vidéo' : 'la photo'}`}><Maximize2 size={16}/></button>
+      </div>
     </div>
   )
 }
@@ -423,7 +436,7 @@ export function SocialExperience({
       const favoriteResult = await retryQueryWithFreshSession(session.user.id, () => supabase
         .from('post_favorites')
         .select('post_id')
-        .eq('user_id', session.user.id))
+        .eq('user_id', session.user.id), false)
         .catch(error => {
           stopFeedLoading(`Chargement des favoris impossible : ${getErrorMessage(error)}`)
           return null
@@ -431,7 +444,8 @@ export function SocialExperience({
       if (!favoriteResult) return
       const { data: favoriteRows, error: favoritesError } = favoriteResult
       if (favoritesError) {
-        setFeedError(`Chargement des favoris impossible : ${favoritesError.message}`)
+        console.error('[SAFARI MAX] Impossible de charger les favoris.', favoritesError)
+        setFeedError('Impossible de charger vos favoris pour le moment. Réessayez dans quelques instants.')
         hasMorePostsRef.current = false
         setHasMorePosts(false)
         setLoadingFeed(false)
@@ -467,7 +481,7 @@ export function SocialExperience({
       const followsResult = await retryQueryWithFreshSession(session.user.id, () => supabase
         .from('user_follows')
         .select('followed_id')
-        .eq('follower_id', session.user.id))
+        .eq('follower_id', session.user.id), false)
         .catch(error => {
           stopFeedLoading(`Chargement des abonnements impossible : ${getErrorMessage(error)}`)
           return null
@@ -475,7 +489,8 @@ export function SocialExperience({
       if (!followsResult) return
       const { data: followedRows, error: followsError } = followsResult
       if (followsError) {
-        setFeedError(`Chargement des abonnements impossible : ${followsError.message}`)
+        console.error('[SAFARI MAX] Impossible de charger les abonnements.', followsError)
+        setFeedError('Impossible de charger votre fil d’abonnements pour le moment. Réessayez.')
         hasMorePostsRef.current = false
         setHasMorePosts(false)
         setLoadingFeed(false)
@@ -496,7 +511,8 @@ export function SocialExperience({
     const { data, error } = feedResult
 
     if (error) {
-      setFeedError(`Chargement du fil impossible : ${error.message}`)
+      console.error('[SAFARI MAX] Impossible de charger le fil.', error)
+      setFeedError(getUserFacingError(error, 'Une panne SAFARI MAX empêche le chargement du fil. Réessayez dans quelques instants.'))
       hasMorePostsRef.current = false
       setHasMorePosts(false)
       setLoadingFeed(false)
@@ -533,10 +549,10 @@ export function SocialExperience({
     }
     const userId = session.user.id
     const relationResults = await Promise.all([
-      retryQueryWithFreshSession(userId, () => supabase.from('post_likes').select('post_id').eq('user_id', userId)),
-      retryQueryWithFreshSession(userId, () => supabase.from('post_reposts').select('post_id').eq('user_id', userId)),
-      retryQueryWithFreshSession(userId, () => supabase.from('user_follows').select('followed_id').eq('follower_id', userId)),
-      retryQueryWithFreshSession(userId, () => supabase.from('post_favorites').select('post_id').eq('user_id', userId)),
+      retryQueryWithFreshSession(userId, () => supabase.from('post_likes').select('post_id').eq('user_id', userId), false),
+      retryQueryWithFreshSession(userId, () => supabase.from('post_reposts').select('post_id').eq('user_id', userId), false),
+      retryQueryWithFreshSession(userId, () => supabase.from('user_follows').select('followed_id').eq('follower_id', userId), false),
+      retryQueryWithFreshSession(userId, () => supabase.from('post_favorites').select('post_id').eq('user_id', userId), false),
     ]).catch(error => {
       setActionError(`Chargement des interactions impossible : ${getErrorMessage(error)}`)
       return null
@@ -545,7 +561,8 @@ export function SocialExperience({
     const [likesResult, repostsResult, followsResult, favoritesResult] = relationResults
     const relationError = likesResult.error ?? repostsResult.error ?? followsResult.error ?? favoritesResult.error
     if (relationError) {
-      setActionError(`Chargement des interactions impossible : ${relationError.message}`)
+      console.error('[SAFARI MAX] Impossible de charger les interactions du compte.', relationError)
+      setActionError(`Chargement des interactions impossible : ${getErrorMessage(relationError)}`)
       return
     }
     setLikedPostIds(new Set(likesResult.data?.map(row => row.post_id) ?? []))
@@ -699,7 +716,8 @@ export function SocialExperience({
     const { error } = await supabase.rpc('record_post_view', { p_post_id: postId })
     if (error) {
       viewedPostIds.current.delete(postId)
-      setActionError(`Enregistrement de la vue impossible : ${error.message}`)
+      console.error('[SAFARI MAX] Impossible d’enregistrer la vue.', error)
+      setActionError(`Enregistrement de la vue impossible : ${getErrorMessage(error)}`)
       return
     }
     setPosts(current => current.map(post => post.id === postId
@@ -715,7 +733,8 @@ export function SocialExperience({
       .limit(100)
       .returns<Array<{ profile: ProfileSummary | null }>>()
     if (error) {
-      setActionError(`Chargement des mentions J’aime impossible : ${error.message}`)
+      console.error('[SAFARI MAX] Impossible de charger les mentions J’aime.', error)
+      setActionError(`Chargement des mentions J’aime impossible : ${getErrorMessage(error)}`)
       return
     }
     setLikersForPost({ post, users: (data ?? []).flatMap(row => row.profile ? [row.profile] : []) })
@@ -779,7 +798,8 @@ export function SocialExperience({
       ? await supabase.from('post_likes').delete().eq('post_id', post.id).eq('user_id', session!.user.id)
       : await supabase.from('post_likes').insert({ post_id: post.id, user_id: session!.user.id })
     if (result.error) {
-      setActionError(`Mise à jour du J’aime impossible : ${result.error.message}`)
+      console.error('[SAFARI MAX] Impossible de mettre à jour le J’aime.', result.error)
+      setActionError(`Mise à jour du J’aime impossible : ${getErrorMessage(result.error)}`)
       return
     }
     setLikedPostIds(current => {
@@ -799,7 +819,8 @@ export function SocialExperience({
       ? await supabase.from('user_follows').delete().eq('followed_id', post.user_id).eq('follower_id', session!.user.id)
       : await supabase.from('user_follows').insert({ followed_id: post.user_id, follower_id: session!.user.id })
     if (result.error) {
-      setActionError(`Mise à jour de l’abonnement impossible : ${result.error.message}`)
+      console.error('[SAFARI MAX] Impossible de mettre à jour l’abonnement.', result.error)
+      setActionError(`Mise à jour de l’abonnement impossible : ${getErrorMessage(result.error)}`)
       return
     }
     setFollowedIds(current => {
@@ -817,7 +838,8 @@ export function SocialExperience({
       ? await supabase.from('post_reposts').delete().eq('post_id', post.id).eq('user_id', session!.user.id)
       : await supabase.from('post_reposts').insert({ post_id: post.id, user_id: session!.user.id })
     if (result.error) {
-      setActionError(`Republication impossible : ${result.error.message}`)
+      console.error('[SAFARI MAX] Impossible de republier la publication.', result.error)
+      setActionError(`Republication impossible : ${getErrorMessage(result.error)}`)
       return
     }
     setRepostedIds(current => {
@@ -835,7 +857,8 @@ export function SocialExperience({
       ? await supabase.from('post_favorites').delete().eq('post_id', post.id).eq('user_id', session!.user.id)
       : await supabase.from('post_favorites').insert({ post_id: post.id, user_id: session!.user.id })
     if (result.error) {
-      setActionError(`Mise à jour des favoris impossible : ${result.error.message}`)
+      console.error('[SAFARI MAX] Impossible de mettre à jour les favoris.', result.error)
+      setActionError(`Mise à jour des favoris impossible : ${getErrorMessage(result.error)}`)
       return
     }
     setFavoritePostIds(current => {
@@ -859,7 +882,7 @@ export function SocialExperience({
       setActionError('Lien partagé ou copié.')
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
-      setActionError(error instanceof Error ? `Partage impossible : ${error.message}` : 'Partage impossible.')
+      setActionError(`Partage impossible : ${getErrorMessage(error)}`)
     }
   }
 
@@ -876,7 +899,10 @@ export function SocialExperience({
       .order('created_at', { ascending: true })
       .limit(100)
       .returns<CommentRow[]>()
-    if (error) setActionError(`Chargement des commentaires impossible : ${error.message}`)
+    if (error) {
+      console.error('[SAFARI MAX] Impossible de charger les commentaires.', error)
+      setActionError(`Chargement des commentaires impossible : ${getErrorMessage(error)}`)
+    }
     else setComments(data ?? [])
     setLoadingComments(false)
   }
@@ -898,7 +924,8 @@ export function SocialExperience({
           }))
       } catch (error) {
         const { error: cleanupError } = await supabase.storage.from('social-media').remove([voicePath])
-        setActionError(`Téléversement du commentaire vocal impossible : ${getErrorMessage(error)}${cleanupError ? ` Nettoyage impossible : ${cleanupError.message}` : ''}`)
+        if (cleanupError) console.error('[SAFARI MAX] Nettoyage du commentaire vocal impossible.', cleanupError)
+        setActionError(`Téléversement du commentaire vocal impossible : ${getErrorMessage(error)}${cleanupError ? ` Nettoyage impossible : ${getErrorMessage(cleanupError)}` : ''}`)
         return
       }
     }
@@ -914,7 +941,10 @@ export function SocialExperience({
       let cleanupMessage = ''
       if (voicePath) {
         const { error: cleanupError } = await supabase.storage.from('social-media').remove([voicePath])
-        if (cleanupError) cleanupMessage = ` Le fichier vocal n’a pas pu être supprimé : ${cleanupError.message}`
+        if (cleanupError) {
+          console.error('[SAFARI MAX] Nettoyage du commentaire vocal impossible.', cleanupError)
+          cleanupMessage = ` Le fichier vocal n’a pas pu être supprimé : ${getErrorMessage(cleanupError)}`
+        }
       }
       setActionError(`Envoi du commentaire impossible : ${getErrorMessage(error)}${cleanupMessage}`)
       return
@@ -994,7 +1024,8 @@ export function SocialExperience({
         reason,
       })
       if (error) {
-        setActionError(`Signalement impossible : ${error.message}`)
+        console.error('[SAFARI MAX] Impossible de transmettre le signalement.', error)
+        setActionError(`Signalement impossible : ${getErrorMessage(error)}`)
       } else {
         setActionError('Signalement transmis à la modération.')
         setReportPost(null)
@@ -1057,7 +1088,10 @@ export function SocialExperience({
       if (mediaPaths.length) {
         try {
           const { error: storageError } = await supabase.storage.from('social-media').remove(mediaPaths)
-          if (storageError) cleanupErrors.push(`Le média stocké n’a pas pu être supprimé : ${storageError.message}`)
+          if (storageError) {
+            console.error('[SAFARI MAX] Nettoyage du média impossible.', storageError)
+            cleanupErrors.push(`Le média n’a pas pu être supprimé : ${getErrorMessage(storageError)}`)
+          }
         } catch (error) {
           cleanupErrors.push(`Le média stocké n’a pas pu être supprimé : ${getErrorMessage(error)}`)
         }
@@ -1113,7 +1147,7 @@ export function SocialExperience({
       })
       setCameraStream(stream)
     } catch (error) {
-      setActionError(`Accès caméra/micro refusé ou indisponible : ${error instanceof Error ? error.message : 'permission nécessaire'}`)
+      setActionError(`Accès caméra/micro impossible : ${getErrorMessage(error)}`)
     }
   }
 
@@ -1202,7 +1236,7 @@ export function SocialExperience({
       setRecording(true)
       setRecordingPaused(false)
     } catch (error) {
-      setActionError(`Démarrage de l’enregistrement impossible : ${error instanceof Error ? error.message : 'erreur inconnue'}`)
+      setActionError(`Démarrage de l’enregistrement impossible : ${getErrorMessage(error)}`)
     }
   }
 
@@ -1284,7 +1318,10 @@ export function SocialExperience({
       const uploadedPaths = [uploadedPath, uploadedSoundPath].filter((path): path is string => path !== null)
       if (uploadedPaths.length) {
         const { error: cleanupError } = await supabase.storage.from('social-media').remove(uploadedPaths)
-        if (cleanupError) message += ` Le média téléversé n’a pas pu être nettoyé : ${cleanupError.message}`
+        if (cleanupError) {
+          console.error('[SAFARI MAX] Nettoyage du média téléversé impossible.', cleanupError)
+          message += ` Le média téléversé n’a pas pu être nettoyé : ${getErrorMessage(cleanupError)}`
+        }
       }
       setActionError(`Publication impossible : ${message}`)
     } finally {
@@ -1324,7 +1361,11 @@ export function SocialExperience({
       {loadingFeed ? <div className="empty-state"><p>Chargement du fil…</p></div>
         : feedError ? <div className="empty-state"><p>{/jwt expired|session.*expir|reconnectez/i.test(feedError)
           ? 'Votre session a expiré. Le fil a tenté de la renouveler ; réessayez, puis reconnectez-vous si le problème persiste.'
-          : 'Vérifiez que la migration Supabase a été exécutée et que le projet est configuré.'}</p><button className="btn-outline" onClick={() => { setLoadingFeed(true); void loadFeed() }}>Réessayer</button></div>
+          : 'Une panne SAFARI MAX empêche le chargement du contenu. Vérifiez votre connexion et réessayez.'}</p>
+            {/jwt expired|session.*expir|reconnectez/i.test(feedError) && !session
+              ? <button className="btn-gold" onClick={onRequestAuth}>Se reconnecter</button>
+              : <button className="btn-outline" onClick={() => { setLoadingFeed(true); void loadFeed() }}>Réessayer</button>}
+          </div>
           : posts.length === 0 ? <div className="empty-state"><Sparkles size={36}/><h2>{offlineOnly ? 'Aucune vidéo enregistrée' : showFavorites ? session ? 'Aucun favori enregistré' : 'Connectez-vous pour voir vos favoris' : creatorId ? 'Aucune publication' : 'Le fil est prêt'}</h2><p>{offlineOnly ? 'Enregistrez des publications lorsque vous êtes connecté à Internet pour les regarder plus tard.' : showFavorites ? session ? 'Enregistrez une publication avec le bouton Favori pour la retrouver ici.' : 'Vos publications enregistrées seront disponibles après connexion.' : creatorId ? 'Ce créateur n’a pas encore publié de contenu.' : 'Aucune publication réelle n’est encore disponible. Revenez plus tard ou publiez le premier contenu.'}</p>{!offlineOnly && (showFavorites ? !session && <button className="btn-gold" onClick={onRequestAuth}>Se connecter</button> : <button className="btn-gold" onClick={session ? () => setComposerOpen(true) : onRequestAuth}>{session ? 'Créer une publication' : 'Se connecter'}</button>)}</div>
             : <div className="social-feed social-video-feed" ref={feedScrollRef}>
               {posts.map((post, index) => {

@@ -60,10 +60,15 @@ et la contrainte du chemin de stockage continuent de s'appliquer.
 La migration active les politiques RLS, crée les profils, publications, interactions
 sociales et outils de modération, puis configure les buckets publics `social-media`
 et `avatars`. Les envois sont limités au dossier de l'utilisateur authentifié.
-Créez le compte `safarimax@gmail.com` dans **Authentication → Users** et confirmez
-l'adresse e-mail. La base lui attribue ensuite le rôle admin automatiquement : aucun
-UUID n'est à copier ni à placer dans le SQL. Définissez son mot de passe dans Supabase
-Auth, jamais dans le SQL. La
+Créez le compte `safarimax@gmail.com` dans **Authentication → Users**. La base lui
+attribue le rôle admin lorsque son adresse est confirmée : aucun UUID n'est à copier ni
+à placer dans le SQL. Définissez son mot de passe dans la gestion des comptes, jamais
+dans le SQL. Pour autoriser les inscriptions par e-mail sans étape de confirmation,
+ouvrez **Authentication → Sign In / Providers → Email** (en français :
+**Authentification → Méthodes de connexion → E-mail**) et désactivez **Confirm email /
+Confirmer l’adresse e-mail**. C'est un choix de sécurité : les comptes inscrits
+n'auront plus à prouver qu'ils contrôlent leur adresse e-mail. Si la confirmation reste
+activée, l'application ne peut pas la contourner. La
 suspension bloque les écritures sociales mais ne révoque pas une session Auth ; la
 suppression permanente d'un compte devra passer par une fonction serveur protégée
 utilisant `service_role`.
@@ -174,8 +179,35 @@ encore activé dans Supabase. Il faut configurer les deux tableaux de bord suiva
    test** tant que l'application Google est en mode test.
 
 Le **Client Secret** Google doit rester dans le tableau de bord Supabase; ne le mettez
-jamais dans `.env.local`, React, Git ou une conversation. Les adresses de production
-devront être ajoutées aux origines et URLs autorisées avant le déploiement.
+jamais dans `.env.local`, React, Git ou une conversation.
+
+#### Après déploiement sur Vercel
+
+Une connexion Google ne peut revenir que vers une adresse explicitement autorisée.
+Après le premier déploiement :
+
+1. Dans Vercel, ouvrez le projet → **Settings → Domains** et copiez le domaine de
+   production exact, par exemple `https://safari-max.vercel.app`.
+2. Dans Vercel → **Settings → Environment Variables**, définissez pour **Production**
+   `VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` avec les mêmes valeurs que
+   `.env.local`. Ne mettez jamais une clé `service_role` ici. Redéployez après tout
+   changement de ces variables.
+3. Dans Supabase → **Authentication → URL Configuration**, définissez **Site URL** avec
+   le domaine Vercel, puis ajoutez-le à **Redirect URLs** sous la forme
+   `https://safari-max.vercel.app/**`. Ajoutez aussi tout domaine personnalisé utilisé.
+   Gardez les adresses locales séparément pour le développement.
+4. Dans Google Cloud → **Clients** → votre client Web, ajoutez le domaine Vercel
+   (`https://safari-max.vercel.app`) aux **Origines JavaScript autorisées**. L'URI de
+   redirection autorisée reste l'URL de rappel Supabase
+   `https://mcdzvbeustybxcpwudaq.supabase.co/auth/v1/callback` ; ce n'est pas le domaine
+   Vercel.
+5. Redéployez, ouvrez le domaine de production sur le téléphone et réessayez Google.
+
+Les comptes et mots de passe sont partagés entre les appareils s'ils utilisent le même
+projet Supabase. Une session, elle, est propre à chaque appareil : il faut se connecter
+une fois sur le téléphone avec le même e-mail et mot de passe (ou le même compte Google).
+Vérifiez que les variables Vercel pointent vers le même projet que le site local et que
+l'adresse e-mail est confirmée si cette option est activée.
 
 L'erreur « Invalid login credentials » du formulaire e-mail/mot de passe signifie
 généralement que l'utilisateur n'existe pas dans ce projet Supabase, que le mot de passe

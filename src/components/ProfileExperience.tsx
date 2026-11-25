@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Bookmark, Camera, Check, Edit3, ImagePlus, Maximize2, Repeat2, UserPlus } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { supabase } from '../lib/supabase'
+import { getUserFacingError } from '../lib/userFacingError'
 import { MediaViewer } from './MediaViewer'
 
 type ProfileData = {
@@ -76,7 +77,8 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
     ])
     const failure = profileResult.error ?? postsResult.error ?? postCount.error ?? followerCount.error ?? followingCount.error ?? repostRows.error
     if (failure) {
-      setErrorMessage(`Chargement du profil impossible : ${failure.message}`)
+      console.error('[SAFARI MAX] Impossible de charger le profil.', failure)
+      setErrorMessage(`Chargement du profil impossible : ${getUserFacingError(failure)}`)
       setLoading(false)
       return
     }
@@ -95,7 +97,8 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
         .in('id', repostIds)
         .returns<ProfilePost[]>()
       if (repostedError) {
-        setErrorMessage(`Chargement des republications impossible : ${repostedError.message}`)
+        console.error('[SAFARI MAX] Impossible de charger les republications.', repostedError)
+        setErrorMessage(`Chargement des republications impossible : ${getUserFacingError(repostedError)}`)
         setLoading(false)
         return
       }
@@ -130,7 +133,8 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
         .eq('followed_id', targetId)
         .maybeSingle()
       if (followError) {
-        setErrorMessage(`Vérification de l’abonnement impossible : ${followError.message}`)
+        console.error('[SAFARI MAX] Impossible de vérifier l’abonnement.', followError)
+        setErrorMessage(`Vérification de l’abonnement impossible : ${getUserFacingError(followError)}`)
       } else {
         setIsFollowing(Boolean(followRow))
       }
@@ -158,7 +162,10 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
       username: normalizedUsername,
       bio: bio.trim(),
     }).eq('id', profile.id)
-    if (error) setErrorMessage(`Enregistrement du profil impossible : ${error.message}`)
+    if (error) {
+      console.error('[SAFARI MAX] Impossible d’enregistrer le profil.', error)
+      setErrorMessage(`Enregistrement du profil impossible : ${getUserFacingError(error)}`)
+    }
     else {
       setEditing(false)
       await loadProfile()
@@ -191,7 +198,8 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
       upsert: false,
     })
     if (uploadError) {
-      setErrorMessage(`Envoi de la photo impossible : ${uploadError.message}`)
+      console.error('[SAFARI MAX] Impossible d’envoyer la photo de profil.', uploadError)
+      setErrorMessage(`Envoi de la photo impossible : ${getUserFacingError(uploadError)}`)
       setUploadingAvatar(false)
       return
     }
@@ -199,13 +207,18 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
     const { error: profileError } = await supabase.from('profiles').update({ avatar_path: path }).eq('id', session.user.id)
     if (profileError) {
       const { error: cleanupError } = await supabase.storage.from('avatars').remove([path])
-      setErrorMessage(`Mise à jour de la photo impossible : ${profileError.message}${cleanupError ? ` Nettoyage impossible : ${cleanupError.message}` : ''}`)
+      console.error('[SAFARI MAX] Impossible de mettre à jour la photo de profil.', profileError)
+      if (cleanupError) console.error('[SAFARI MAX] Impossible de nettoyer la nouvelle photo.', cleanupError)
+      setErrorMessage(`Mise à jour de la photo impossible : ${getUserFacingError(profileError)}${cleanupError ? ` Nettoyage impossible : ${getUserFacingError(cleanupError)}` : ''}`)
       setUploadingAvatar(false)
       return
     }
     if (profile.avatar_path) {
       const { error: removalError } = await supabase.storage.from('avatars').remove([profile.avatar_path])
-      if (removalError) setErrorMessage(`Photo mise à jour, mais l’ancienne photo n’a pas pu être supprimée : ${removalError.message}`)
+      if (removalError) {
+        console.error('[SAFARI MAX] Impossible de supprimer l’ancienne photo de profil.', removalError)
+        setErrorMessage(`Photo mise à jour, mais l’ancienne photo n’a pas pu être supprimée : ${getUserFacingError(removalError)}`)
+      }
     }
     await loadProfile()
     setUploadingAvatar(false)
@@ -221,7 +234,8 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
       ? await supabase.from('user_follows').delete().eq('follower_id', session.user.id).eq('followed_id', profile.id)
       : await supabase.from('user_follows').insert({ follower_id: session.user.id, followed_id: profile.id })
     if (result.error) {
-      setErrorMessage(`Modification de l’abonnement impossible : ${result.error.message}`)
+      console.error('[SAFARI MAX] Impossible de modifier l’abonnement.', result.error)
+      setErrorMessage(`Modification de l’abonnement impossible : ${getUserFacingError(result.error)}`)
       return
     }
     setIsFollowing(!isFollowing)
@@ -240,7 +254,10 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
         .order('id', { ascending: false })
         .range(postsOffset, postsOffset + 59)
         .returns<ProfilePost[]>()
-      if (error) setErrorMessage(`Chargement des publications suivantes impossible : ${error.message}`)
+      if (error) {
+        console.error('[SAFARI MAX] Impossible de charger les publications suivantes.', error)
+        setErrorMessage(`Chargement des publications suivantes impossible : ${getUserFacingError(error)}`)
+      }
       else {
         const page = data ?? []
         setPosts(current => [...current, ...page])
@@ -255,7 +272,10 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
         .order('created_at', { ascending: false })
         .order('post_id', { ascending: false })
         .range(repostsOffset, repostsOffset + 59)
-      if (repostError) setErrorMessage(`Chargement des republications suivantes impossible : ${repostError.message}`)
+      if (repostError) {
+        console.error('[SAFARI MAX] Impossible de charger les republications suivantes.', repostError)
+        setErrorMessage(`Chargement des republications suivantes impossible : ${getUserFacingError(repostError)}`)
+      }
       else {
         const ids = (repostRows ?? []).map(row => row.post_id)
         if (ids.length) {
@@ -264,7 +284,10 @@ export function ProfileExperience({ onRequestAuth, onOpenFavorites, profileId = 
             .select('id, user_id, caption, media_path, media_kind, filter_name, sound_path, sound_title, created_at, profile:profiles!posts_user_id_fkey(id, username, display_name, avatar_path)')
             .in('id', ids)
             .returns<ProfilePost[]>()
-          if (error) setErrorMessage(`Chargement des publications repartagées impossible : ${error.message}`)
+          if (error) {
+            console.error('[SAFARI MAX] Impossible de charger les publications repartagées.', error)
+            setErrorMessage(`Chargement des publications repartagées impossible : ${getUserFacingError(error)}`)
+          }
           else {
             const byId = new Map((data ?? []).map(post => [post.id, post]))
             const page = ids.flatMap(id => {

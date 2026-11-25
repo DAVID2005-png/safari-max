@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Bell, Heart, MessageCircle, Repeat2, UserPlus } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { supabase } from '../lib/supabase'
+import { getUserFacingError } from '../lib/userFacingError'
 
 type NotificationRow = {
   id: string
@@ -54,7 +55,8 @@ export function NotificationsExperience({ onRequestAuth }: { onRequestAuth: () =
       .returns<NotificationRow[]>()
 
     if (error) {
-      setErrorMessage(`Chargement des notifications impossible : ${error.message}`)
+      console.error('[SAFARI MAX] Impossible de charger les notifications.', error)
+      setErrorMessage(`Chargement des notifications impossible : ${getUserFacingError(error)}`)
       setLoading(false)
       return
     }
@@ -72,7 +74,9 @@ export function NotificationsExperience({ onRequestAuth }: { onRequestAuth: () =
     ])
 
     if (actorResult.error || postResult.error) {
-      setErrorMessage(`Chargement des détails impossible : ${(actorResult.error ?? postResult.error)?.message ?? 'erreur inconnue'}`)
+      const detailError = actorResult.error ?? postResult.error
+      console.error('[SAFARI MAX] Impossible de charger les détails des notifications.', detailError)
+      setErrorMessage(`Chargement des détails impossible : ${getUserFacingError(detailError)}`)
       setLoading(false)
       return
     }
@@ -114,7 +118,8 @@ export function NotificationsExperience({ onRequestAuth }: { onRequestAuth: () =
       .eq('id', notification.id)
       .eq('recipient_id', session.user.id)
     if (error) {
-      setErrorMessage(`Impossible de marquer cette notification comme lue : ${error.message}`)
+      console.error('[SAFARI MAX] Impossible de marquer une notification comme lue.', error)
+      setErrorMessage(`Impossible de marquer cette notification comme lue : ${getUserFacingError(error)}`)
       return
     }
     setNotifications(current => current.map(item => item.id === notification.id ? { ...item, read_at: readAt } : item))

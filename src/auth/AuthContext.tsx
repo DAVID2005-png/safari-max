@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { getUserFacingError, isInvalidRefreshTokenError } from '../lib/userFacingError'
 
 type AuthContextValue = {
   session: Session | null
@@ -22,15 +23,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) setSession(nextSession)
+      if (active) {
+        setSession(nextSession)
+        if (!nextSession) setIsAdmin(false)
+      }
     })
 
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!active) return
-      if (error) setAuthError(error.message)
-      setSession(data.session)
-      setAuthLoading(false)
-    })
+    void (async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession()
+        if (!active) return
+        if (error) {
+          console.error('[SAFARI MAX] Impossible de restaurer la session.', error)
+          setAuthError(getUserFacingError(error, 'Impossible de restaurer votre session SAFARI MAX. Reconnectez-vous.'))
+          if (isInvalidRefreshTokenError(error)) {
+            const { error: clearError } = await supabase.auth.signOut({ scope: 'local' })
+            if (clearError) console.error('[SAFARI MAX] Impossible de nettoyer la session locale.', clearError)
+          }
+          setSession(null)
+        } else {
+          setSession(data.session)
+        }
+      } catch (error) {
+        if (active) {
+          console.error('[SAFARI MAX] Erreur pendant la restauration de session.', error)
+          setAuthError(getUserFacingError(error, 'Impossible de restaurer votre session SAFARI MAX. Reconnectez-vous.'))
+          setSession(null)
+        }
+      } finally {
+        if (active) setAuthLoading(false)
+      }
+    })()
 
     return () => {
       active = false
@@ -54,7 +77,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (!active) return
       if (error) {
-        setAuthError(`Vérification du rôle admin impossible : ${error.message}`)
+        console.error('[SAFARI MAX] Impossible de vérifier les droits du compte.', error)
+        setAuthError(getUserFacingError(error, 'Impossible de vérifier les droits de ce compte pour le moment.'))
         return
       }
       setIsAdmin(data?.role === 'admin')
@@ -70,7 +94,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true
     const recordLastSeen = async () => {
       const { error } = await supabase.rpc('record_last_seen')
-      if (active && error) setAuthError(`Mise à jour de la dernière connexion impossible : ${error.message}`)
+      if (active && error) {
+        console.error('[SAFARI MAX] Impossible de mettre à jour la dernière activité.', error)
+        setAuthError(getUserFacingError(error, 'Impossible de mettre à jour votre activité pour le moment.'))
+      }
     }
     void recordLastSeen()
     const heartbeat = window.setInterval(() => { void recordLastSeen() }, 60 * 1000)
