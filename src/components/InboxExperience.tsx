@@ -50,6 +50,7 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
   const [loading, setLoading] = useState(true)
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [sending, setSending] = useState(false)
+  const [startingConversationId, setStartingConversationId] = useState('')
   const [recordingVoice, setRecordingVoice] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const recorder = useRef<MediaRecorder | null>(null)
@@ -175,19 +176,65 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
       setActiveConversationId(existing.id)
       return
     }
+    if (startingConversationId) return
+
     setErrorMessage('')
-    const { data, error } = await supabase.from('conversations').insert({
-      created_by: activeUserId,
-      participant_one: activeUserId,
-      participant_two: friendId,
-    }).select('id').single()
-    if (error) {
-      console.error('[SAFARI MAX] Impossible de créer une conversation.', error)
-      setErrorMessage(`Création de la conversation impossible : ${getUserFacingError(error)}`)
-      return
+    setStartingConversationId(friendId)
+    const findConversation = async () => supabase.from('conversations')
+      .select('id, participant_one, participant_two, updated_at, one:profiles!conversations_participant_one_fkey(id, username, display_name, avatar_path), two:profiles!conversations_participant_two_fkey(id, username, display_name, avatar_path)')
+      .or(`and(participant_one.eq.${activeUserId},participant_two.eq.${friendId}),and(participant_one.eq.${friendId},participant_two.eq.${activeUserId})`)
+      .maybeSingle()
+      .returns<ConversationRow>()
+
+    try {
+      const { data: existingConversation, error: lookupError } = await findConversation()
+      if (lookupError) throw lookupError
+      if (existingConversation) {
+        setConversations(current => current.some(item => item.id === existingConversation.id)
+          ? current
+          : [existingConversation, ...current])
+        setActiveConversationId(existingConversation.id)
+        return
+      }
+
+      const { data, error } = await supabase.from('conversations').insert({
+        created_by: activeUserId,
+        participant_one: activeUserId,
+        participant_two: friendId,
+      }).select('id').single()
+      if (error) {
+        if (error.code === '23505') {
+          const { data: concurrentConversation, error: concurrentLookupError } = await findConversation()
+          if (concurrentLookupError) throw concurrentLookupError
+          if (concurrentConversation) {
+            setConversations(current => current.some(item => item.id === concurrentConversation.id)
+              ? current
+              : [concurrentConversation, ...current])
+            setActiveConversationId(concurrentConversation.id)
+            return
+          }
+        }
+        throw error
+      }
+
+      const followedUser = following.find(row => row.followed_id === friendId)?.followed
+      if (!followedUser) throw new Error('Le profil suivi est introuvable.')
+      setConversations(current => [{
+        id: data.id,
+        participant_one: activeUserId,
+        participant_two: friendId,
+        updated_at: new Date().toISOString(),
+        one: null,
+        two: followedUser,
+      }, ...current])
+      setActiveConversationId(data.id)
+      void loadInbox()
+    } catch (error) {
+      console.error('[SAFARI MAX] Impossible d’ouvrir une conversation.', error)
+      setErrorMessage(`Ouverture de la conversation impossible : ${getUserFacingError(error)} Réessayez dans quelques instants.`)
+    } finally {
+      setStartingConversationId('')
     }
-    await loadInbox()
-    setActiveConversationId(data.id)
   }
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
@@ -303,9 +350,9 @@ export function InboxExperience({ onRequestAuth }: InboxExperienceProps) {
           })}
           <h3>Créateurs suivis</h3>
           {following.length === 0 && <p className="admin-empty">Suivez un créateur pour commencer une conversation.</p>}
-          {following.map(row => row.followed && <button className="inbox-conversation" key={row.followed_id} onClick={() => { void startConversation(row.followed_id) }}>
+          {following.map(row => row.followed && <button className="inbox-conversation" key={row.followed_id} disabled={Boolean(startingConversationId)} onClick={() => { void startConversation(row.followed_id) }}>
             <span className="inbox-avatar">{row.followed.display_name.slice(0, 1).toUpperCase()}</span>
-            <span><b>{row.followed.display_name}</b><small>@{row.followed.username ?? 'membre'}</small></span><UserPlus size={15}/>
+            <span><b>{row.followed.display_name}</b><small>{startingConversationId === row.followed_id ? 'Ouverture…' : `@${row.followed.username ?? 'membre'}`}</small></span><UserPlus size={15}/>
           </button>)}
         </aside>
         <section className={`inbox-chat ${activeConversationId ? 'inbox-chat-active' : ''}`}>

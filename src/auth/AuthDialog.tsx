@@ -9,6 +9,11 @@ type AuthDialogProps = {
   onClose: () => void
 }
 
+function getAuthRedirectUrl() {
+  const siteUrl = import.meta.env.VITE_SITE_URL?.trim()
+  return siteUrl ? new URL(siteUrl, window.location.origin).origin : window.location.origin
+}
+
 export function AuthDialog({ open, onClose }: AuthDialogProps) {
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in')
   const [email, setEmail] = useState('')
@@ -30,7 +35,7 @@ export function AuthDialog({ open, onClose }: AuthDialogProps) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: getAuthRedirectUrl(),
           queryParams: { prompt: 'select_account' },
         },
       })
@@ -94,7 +99,7 @@ export function AuthDialog({ open, onClose }: AuthDialogProps) {
     setBusy(true)
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: window.location.origin,
+        redirectTo: getAuthRedirectUrl(),
       })
       if (error) throw error
       setSuccessMessage('Si cette adresse est enregistrée, un lien de réinitialisation va être envoyé.')

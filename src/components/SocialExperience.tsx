@@ -1331,18 +1331,13 @@ export function SocialExperience({
 
   return (
     <div className="social-experience">
-      <header className="social-heading">
+      {(offlineOnly || showFavorites || creatorId) && <header className="social-heading">
         <div>
-          <span className="eyebrow">{offlineOnly ? 'SANS CONNEXION' : showFavorites ? 'VOTRE COLLECTION' : creatorId ? 'PROFIL PUBLIC' : 'SAFARI SOCIAL'}</span>
-          <h1>{offlineOnly ? <>Vidéos <em>hors ligne</em></> : showFavorites ? <>Mes <em>favoris</em></> : creatorId ? <>Publications du <em>créateur</em></> : <>Pour <em>vous</em></>}</h1>
+          <span className="eyebrow">{offlineOnly ? 'SANS CONNEXION' : showFavorites ? 'VOTRE COLLECTION' : 'PROFIL PUBLIC'}</span>
+          <h1>{offlineOnly ? <>Vidéos <em>hors ligne</em></> : showFavorites ? <>Mes <em>favoris</em></> : <>Publications du <em>créateur</em></>}</h1>
         </div>
-        <div className="social-heading-actions">
-          {!offlineOnly && !showFavorites && !creatorId && session
-            ? <button className="btn-outline" onClick={() => setComposerOpen(true)}><ImagePlus size={17}/> Publier</button>
-            : !session && <button className="btn-gold" onClick={onRequestAuth}><LogIn size={17}/> Connexion</button>}
-          {isAdmin && <span className="admin-status"><ShieldAlert size={16}/> Admin</span>}
-        </div>
-      </header>
+        {isAdmin && <div className="social-heading-actions"><span className="admin-status"><ShieldAlert size={16}/> Admin</span></div>}
+      </header>}
 
       {!offlineOnly && !showFavorites && !creatorId && <nav className="social-tabs" aria-label="Fil social">
         <button className={feedMode === 'for-you' ? 'active' : ''} onClick={() => setFeedMode('for-you')}>Pour vous</button>
@@ -1442,6 +1437,13 @@ export function SocialExperience({
               })}
               {hasMorePosts && !showFavorites && !creatorId && !focusedPostId && <div ref={feedEndRef} className="feed-pagination-status">{loadingMorePosts ? 'Chargement des prochaines publications…' : 'Chargement automatique des prochaines vidéos'}</div>}
             </div>}
+
+      {!offlineOnly && !showFavorites && !creatorId && session && <button
+        className="desktop-social-create"
+        onClick={() => setComposerOpen(true)}
+        aria-label="Créer une publication"
+        title="Créer une publication"
+      ><ImagePlus size={21}/></button>}
 
       {viewerIndex !== null && <MediaViewer
         items={posts.map(post => ({
